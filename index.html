@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Manager (Google Drive Sync)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- Google API Client & Identity Services -->
+<script async defer src="https://apis.google.com/js/api.js" onload="gapiLoaded()"></script>
+<script async defer src="https://accounts.google.com/gsi/client" onload="gisLoaded()"></script>
+<style>
+  :root{
+    --bg:#0B0D12; --panel:#12151C; --panel-2:#171B24; --border:#242938; --border-soft:#1B2030;
+    --text:#E6E9F1; --muted:#8892A6; --muted-2:#5C6478; --accent:#4C8DFF; --accent-dim:#2A4A85;
+    --profit:#33D690; --profit-dim:#123326; --loss:#F2555F; --loss-dim:#3A1518;
+    --warn:#F2B84B; --warn-dim:#3A2A0E; --radius:10px;
+  }
+  *{box-sizing:border-box;} html,body{margin:0;padding:0;}
+  body{ background:var(--bg); color:var(--text); font-family:'Inter',system-ui,sans-serif; min-height:100vh; }
+  h1,h2,h3{font-family:'Space Grotesk',system-ui,sans-serif; margin:0;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  ::selection{background:var(--accent-dim); color:#fff;}
+  a{color:var(--accent);} button{font-family:inherit; cursor:pointer;}
+  input,select,textarea{
+    font-family:'Inter',system-ui,sans-serif; background:var(--panel-2); border:1px solid var(--border);
+    color:var(--text); border-radius:8px; padding:9px 10px; font-size:13.5px; width:100%; outline:none; transition:border-color .15s ease;
+  }
+  input:focus,select:focus,textarea:focus{border-color:var(--accent);}
+  input[type="number"],input[type="datetime-local"]{font-family:'JetBrains Mono',monospace;}
+  label{display:block; font-size:11.5px; color:var(--muted); margin-bottom:5px; letter-spacing:.02em; text-transform:uppercase;}
+  .field{display:flex; flex-direction:column;}
+
+  /* ---------- Gate screen ---------- */
+  #gate{ min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .gate-card{
+    max-width:480px; width:100%; background:var(--panel); border:1px solid var(--border);
+    border-radius:16px; padding:36px 32px; text-align:center;
+  }
+  .gate-tag{
+    display:inline-flex; align-items:center; gap:6px; font-family:'JetBrains Mono',monospace; font-size:11px; letter-spacing:.12em;
+    color:#4C8DFF; background:#2A4A85; border:1px solid #1D4A38; padding:4px 10px; border-radius:999px; margin-bottom:18px;
+  }
+  .gate-dot{width:6px;height:6px;border-radius:50%;background:#4C8DFF; box-shadow:0 0 6px #4C8DFF;}
+  .gate-card h1{font-size:26px; margin-bottom:8px;}
+  .gate-card p{color:var(--muted); font-size:14px; line-height:1.6; margin:0 0 24px;}
+  .btn-primary{
+    background:var(--accent); color:#fff; border:none; padding:12px 22px; border-radius:9px; font-size:14.5px; font-weight:600; width:100%;
+  }
+  .btn-primary:hover{background:#3d78e0;}
+  .btn-primary:disabled{opacity:0.6; cursor:not-allowed;}
+  .gate-error{
+    margin-top:16px; color:var(--loss); font-size:13px; background:var(--loss-dim);
+    border:1px solid #5a1f26; padding:10px 12px; border-radius:8px; display:none;
+  }
+
+  /* ---------- App shell ---------- */
+  #app{display:none; max-width:min(1900px, 98vw); margin:0 auto; padding:22px clamp(14px,2vw,32px) 70px; width:100%;}
+  .topbar{ display:flex; align-items:center; justify-content:space-between; padding-bottom:18px; margin-bottom:20px; border-bottom:1px solid var(--border-soft); flex-wrap:wrap; gap:12px; }
+  .brand{display:flex; align-items:center; gap:10px;}
+  .brand-badge{ font-family:'JetBrains Mono',monospace; font-weight:700; font-size:13px; background:var(--accent-dim); color:#9CC0FF; border:1px solid #2E4A85; padding:5px 9px; border-radius:7px; letter-spacing:.03em; }
+  .brand h1{font-size:19px;}
+  .brand-sub{font-size:11.5px; color:var(--muted-2); font-family:'JetBrains Mono',monospace; margin-top:2px;}
+  .topbar-actions{display:flex; gap:10px; align-items:center;}
+  .btn{ background:var(--panel-2); color:var(--text); border:1px solid var(--border); padding:9px 15px; border-radius:8px; font-size:13px; font-weight:500; display:inline-flex; align-items:center; gap:6px; }
+  .btn:hover{border-color:var(--accent);}
+  .btn-danger-outline{border-color:#3a2028; color:var(--loss);}
+  .btn-danger-outline:hover{border-color:var(--loss);}
+
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:20px; margin-bottom:18px;}
+  .card-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px;}
+  .card-head h2{font-size:15.5px;}
+  .card-head .eyebrow{font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--muted-2); letter-spacing:.1em; text-transform:uppercase; display:block; margin-bottom:3px;}
+  .form-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:14px;}
+  .form-grid .span-2{grid-column:span 2;}
+  .form-grid .span-4{grid-column:span 4;}
+  textarea{resize:vertical; min-height:60px; font-family:'Inter',sans-serif;}
+  .form-actions{display:flex; justify-content:flex-end; gap:10px; margin-top:16px;}
+  .btn-add{background:var(--profit); border:none; color:#04160D; font-weight:700;}
+  .btn-add:hover{background:#28c082;}
+  .btn-add:disabled{opacity:0.6; cursor:not-allowed;}
+  .btn-cancel{background:transparent; border:1px solid var(--border); color:var(--muted);}
+
+  .filters-grid{display:grid; grid-template-columns:1.6fr 1fr 1fr 1fr 1fr 1fr 1fr; gap:12px; align-items:end;}
+  .filter-reset{grid-column:span 7; text-align:right;}
+  .filter-reset button{background:transparent;border:none;color:var(--muted); font-size:12px; text-decoration:underline; padding:4px 0;}
+
+  .stats-grid{display:grid; grid-template-columns:repeat(6,1fr); gap:12px;}
+  .stat-box{background:var(--panel-2); border:1px solid var(--border-soft); border-radius:9px; padding:14px 14px 12px;}
+  .stat-box .lbl{font-size:10.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px;}
+  .stat-box .val{font-family:'JetBrains Mono',monospace; font-size:19px; font-weight:600;}
+  .val.pos{color:var(--profit);}
+  .val.neg{color:var(--loss);}
+
+  .chart-row{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;}
+  .chart-row select{width:200px;}
+  .chart-wrap{display:flex; justify-content:center;}
+  .chart-empty{color:var(--muted-2); font-size:13px; padding:30px 0; text-align:center;}
+
+  .table-scroll{overflow-x:auto; border:1px solid var(--border-soft); border-radius:9px;}
+  table{width:100%; border-collapse:collapse; table-layout:auto;}
+  thead th{text-align:left; font-size:10.5px; text-transform:uppercase; color:var(--muted); background:var(--panel-2); padding:9px 9px; border-bottom:1px solid var(--border); position:sticky; top:0; white-space:nowrap;}
+  tbody td{padding:8px 9px; font-size:12.5px; border-bottom:1px solid var(--border-soft); white-space:nowrap;}
+  tbody td.notes-cell{white-space:normal; width:190px; padding:0;}
+  .notes-scroll{max-height:62px; overflow-y:auto; overflow-x:hidden; white-space:pre-wrap; word-break:break-word; padding:8px 9px; line-height:1.4; scrollbar-width:thin;}
+  tbody tr:hover{background:#141824;}
+  .num{font-family:'JetBrains Mono',monospace;}
+  .pill{font-family:'JetBrains Mono',monospace; font-size:11px; padding:3px 9px; border-radius:999px; display:inline-block; font-weight:600;}
+  .pill-win{background:var(--profit-dim); color:var(--profit); border:1px solid #1D4A38;}
+  .pill-loss{background:var(--loss-dim); color:var(--loss); border:1px solid #5a1f26;}
+  .pill-open{background:#1c2333; color:#8FA6D6; border:1px solid #2c3652;}
+  .pill-be{background:var(--warn-dim); color:var(--warn); border:1px solid #4a3714;}
+  .row-actions{display:flex; gap:6px;}
+  .icon-btn{background:transparent; border:1px solid var(--border); color:var(--muted); padding:5px 9px; border-radius:6px; font-size:11.5px;}
+  .icon-btn:hover{color:var(--text); border-color:var(--accent);}
+  .icon-btn.del:hover{color:var(--loss); border-color:var(--loss);}
+  .empty-state{padding:40px 20px; text-align:center; color:var(--muted-2); font-size:13.5px;}
+
+  /* ---------- Screenshots ---------- */
+  .shot-zone{border:1.5px dashed var(--border); border-radius:9px; padding:16px; display:flex; flex-direction:column; gap:12px; background:var(--panel-2); transition:all .15s ease;}
+  .shot-zone.dragover{border-color:var(--accent); background:#141c2e;}
+  .shot-zone-row{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;}
+  .shot-zone-hint{font-size:12px; color:var(--muted-2);}
+  .shot-add-btn{background:var(--panel); border:1px solid var(--border); color:var(--text); padding:7px 13px; border-radius:7px; font-size:12.5px; font-weight:500;}
+  .shot-add-btn:hover{border-color:var(--accent);}
+  .shot-thumbs{display:flex; flex-wrap:wrap; gap:10px;}
+  .shot-thumb{position:relative; width:78px; height:78px; border-radius:8px; overflow:hidden; border:1px solid var(--border-soft); background:#0d1017; flex-shrink:0;}
+  .shot-thumb img{width:100%; height:100%; object-fit:cover; display:block;}
+  .shot-thumb .shot-remove{position:absolute; top:3px; right:3px; width:19px; height:19px; border-radius:50%; background:rgba(11,13,18,.85); border:1px solid var(--border); color:var(--text); font-size:11px; display:flex; align-items:center; justify-content:center; padding:0;}
+  .shot-thumb .shot-remove:hover{background:var(--loss-dim); border-color:var(--loss); color:var(--loss);}
+  .shot-thumb.pending::after{content:"new"; position:absolute; bottom:2px; left:3px; font-size:8.5px; color:#9CC0FF; background:rgba(11,13,18,.8); padding:1px 4px; border-radius:4px;}
+  .shot-thumb.loading{display:flex; align-items:center; justify-content:center; color:var(--muted-2); font-size:10px;}
+  .shots-badge{background:var(--panel-2); border:1px solid var(--border); color:var(--muted); padding:5px 9px; border-radius:6px; font-size:11.5px; display:inline-flex; align-items:center; gap:5px;}
+  .shots-badge:hover{color:var(--text); border-color:var(--accent);}
+
+  #lightbox{display:none; position:fixed; inset:0; background:rgba(6,7,10,.88); z-index:1000; align-items:center; justify-content:center; padding:40px;}
+  #lightbox.show{display:flex;}
+  .lb-inner{max-width:min(1500px,96vw); max-height:94vh; display:flex; flex-direction:column; align-items:center; gap:14px;}
+  .lb-img-wrap{position:relative; display:flex; align-items:center; justify-content:center; max-height:80vh; overflow:hidden; width:100%; touch-action:none;}
+  .lb-img-wrap img{max-width:100%; max-height:80vh; border-radius:10px; border:1px solid var(--border); object-fit:contain; transform-origin:center center; transition:transform .12s ease; user-select:none; -webkit-user-drag:none;}
+  .lb-img-wrap.zoomed img{cursor:grab;}
+  .lb-img-wrap.dragging img{cursor:grabbing; transition:none;}
+  .lb-nav{position:absolute; top:50%; transform:translateY(-50%); background:rgba(18,21,28,.85); border:1px solid var(--border); color:var(--text); width:38px; height:38px; border-radius:50%; font-size:16px; display:flex; align-items:center; justify-content:center; z-index:2;}
+  .lb-nav:hover{border-color:var(--accent);}
+  .lb-prev{left:-19px;} .lb-next{right:-19px;}
+  .lb-bar{display:flex; align-items:center; justify-content:space-between; width:100%; gap:14px; flex-wrap:wrap;}
+  .lb-count{font-family:'JetBrains Mono',monospace; font-size:12.5px; color:var(--muted);}
+  .lb-actions{display:flex; gap:8px; align-items:center;}
+  .lb-zoom-controls{display:flex; gap:6px; align-items:center;}
+  .lb-zoom-level{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--muted); min-width:42px; text-align:center; display:inline-block;}
+  .lb-close{position:absolute; top:18px; right:22px; background:transparent; border:none; color:var(--muted); font-size:26px; line-height:1;}
+  .lb-close:hover{color:var(--text);}
+
+  #toast{position:fixed; bottom:22px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--panel-2); border:1px solid var(--border); color:var(--text); padding:11px 18px; border-radius:9px; font-size:13px; opacity:0; pointer-events:none; transition:all .25s ease; z-index:999;}
+  #toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  #toast.err{border-color:#5a1f26; color:var(--loss);}
+
+  @media (max-width:900px){
+    .form-grid, .filters-grid, .stats-grid{grid-template-columns:repeat(2,1fr);}
+    .filter-reset{grid-column:span 2;}
+  }
+</style>
+</head>
+<body>
+
+<!-- GATE / CONNECT SCREEN -->
+<div id="gate">
+  <div class="gate-card">
+    <span class="gate-tag"><span class="gate-dot"></span> TM · CLOUD SYNC</span>
+    <h1>Connect to Google Drive</h1>
+    <p>Your trades and screenshots will be securely synced to a <b>TradingManager</b> folder in your Google Drive, accessible across all your devices.</p>
+    <button class="btn-primary" id="btn-connect" disabled>Loading Google Services...</button>
+    <div class="gate-error" id="gate-error"></div>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="app">
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-badge">TM</span>
+      <div>
+        <h1>Trading Manager</h1>
+        <div class="brand-sub" id="folder-label">Connected to Google Drive</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn" id="btn-refresh" style="display:none;" title="Fetch latest data from Drive">&#8635; Refresh</button>
+      <button class="btn btn-danger-outline" id="btn-disconnect">Sign Out</button>
+    </div>
+  </div>
+
+  <div class="card" id="add-card">
+    <div class="card-head">
+      <div><span class="eyebrow">Journal Entry</span><h2 id="form-title">Add New Trade</h2></div>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label>Date &amp; Time</label><input type="datetime-local" id="f-datetime"></div>
+      <div class="field"><label>Stock Name</label><input type="text" id="f-name" list="dl-stock-names" placeholder="Reliance" autocomplete="off"></div>
+      <div class="field"><label>Stock Symbol</label><input type="text" id="f-symbol" list="dl-stock-symbols" placeholder="RELIANCE" autocomplete="off"></div>
+      <div class="field"><label>Side</label><select id="f-side"><option value="Long">Long</option><option value="Short">Short</option></select></div>
+      <div class="field"><label>Quantity</label><input type="number" id="f-qty" min="0" step="any" placeholder="0"></div>
+      <div class="field"><label>Entry Price</label><input type="number" id="f-entry" min="0" step="0.01" placeholder="0.00"></div>
+      <div class="field"><label>Exit Price</label><input type="number" id="f-exit" min="0" step="0.01" placeholder="0.00"></div>
+      <div class="field"><label>Stop Loss</label><input type="number" id="f-sl" min="0" step="0.01" placeholder="0.00"></div>
+      <div class="field"><label>Target</label><input type="number" id="f-target" min="0" step="0.01" placeholder="0.00"></div>
+      <div class="field"><label>Stop Loss / Target Hit?</label><select id="f-slhit"><option value="">&mdash;</option><option value="Yes">Yes</option><option value="No">No</option></select></div>
+      <div class="field span-2"><label>Strategy Name</label><input type="text" id="f-strategy" list="dl-strategies" autocomplete="off"></div>
+      <div class="field span-4"><label>Notes</label><textarea id="f-notes"></textarea></div>
+      <div class="field span-4">
+        <label>Screenshots</label>
+        <div class="shot-zone" id="shot-zone">
+          <div class="shot-zone-row">
+            <span class="shot-zone-hint">Attach image files here.</span>
+            <button type="button" class="shot-add-btn" id="btn-add-shots">+ Add Screenshots</button>
+          </div>
+          <div class="shot-thumbs" id="shot-thumbs"></div>
+        </div>
+        <input type="file" id="f-shots-input" accept="image/*" multiple style="display:none;">
+      </div>
+    </div>
+    <datalist id="dl-stock-names"></datalist><datalist id="dl-stock-symbols"></datalist><datalist id="dl-strategies"></datalist>
+    <div class="form-actions">
+      <button class="btn btn-cancel" id="btn-cancel">Cancel</button>
+      <button class="btn btn-add" id="btn-submit">Add Trade</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><span class="eyebrow">Refine</span><h2>Search &amp; Filters</h2></div></div>
+    <div class="filters-grid">
+      <div class="field"><label>Search (name/symbol)</label><input type="text" id="flt-search"></div>
+      <div class="field"><label>From</label><input type="date" id="flt-from"></div>
+      <div class="field"><label>To</label><input type="date" id="flt-to"></div>
+      <div class="field"><label>Stock</label><select id="flt-stock"><option value="">All</option></select></div>
+      <div class="field"><label>Strategy</label><select id="flt-strategy"><option value="">All</option></select></div>
+      <div class="field"><label>Side</label><select id="flt-side"><option value="">All</option><option value="Long">Long</option><option value="Short">Short</option></select></div>
+      <div class="field"><label>Result</label><select id="flt-outcome"><option value="">All</option><option value="Win">Win</option><option value="Loss">Loss</option><option value="Open">Open</option><option value="Breakeven">Breakeven</option></select></div>
+      <div class="filter-reset"><button id="btn-clear-filters">Clear filters</button></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><span class="eyebrow">Performance</span><h2>Statistics</h2></div></div>
+    <div class="stats-grid" id="stats-grid"></div>
+  </div>
+
+  <div class="card">
+    <div class="chart-row"><div><span class="eyebrow">Breakdown</span><h2>Win vs Loss</h2></div><select id="chart-strategy"></select></div>
+    <div class="chart-wrap" id="chart-wrap"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><span class="eyebrow" id="list-count"></span><h2>Trades</h2></div></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>#</th><th>Date/Time</th><th>Stock</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit</th><th>SL</th><th>Target</th><th>SL/Tgt Hit</th><th>Strategy</th><th>Notes</th><th>P/L</th><th>P/L %</th><th>Result</th><th>Shots</th><th>Added</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="empty-state" style="display:none;">No trades yet.</div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- ADVANCED LIGHTBOX -->
+<div id="lightbox">
+  <button class="lb-close" id="lb-close">&times;</button>
+  <div class="lb-inner">
+    <div class="lb-img-wrap" id="lb-img-wrap">
+      <button class="lb-nav lb-prev" id="lb-prev">&#8249;</button>
+      <img id="lb-img" src="" alt="Screenshot">
+      <button class="lb-nav lb-next" id="lb-next">&#8250;</button>
+    </div>
+    <div class="lb-bar">
+      <span class="lb-count" id="lb-count"></span>
+      <div class="lb-zoom-controls">
+        <button class="icon-btn" id="lb-zoom-out" title="Zoom out">&minus;</button>
+        <span class="lb-zoom-level" id="lb-zoom-level">100%</span>
+        <button class="icon-btn" id="lb-zoom-in" title="Zoom in">&plus;</button>
+        <button class="icon-btn" id="lb-zoom-reset" title="Reset zoom">Reset</button>
+      </div>
+      <div class="lb-actions">
+        <button class="btn btn-danger-outline" id="lb-delete">Delete screenshot</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ==============================================================================
+  // MUST UPDATE: Insert your Google Cloud OAuth 2.0 Client ID here
+  // ==============================================================================
+  const CLIENT_ID = '405832426444-k05i9u831fc5o6f88jt6o6ac09f7vl0q.apps.googleusercontent.com'; 
+  
+  const DISCOVERY_DOC = 'https://www.googleapis.com/discovery/v1/apis/drive/v3/rest';
+  const SCOPES = 'https://www.googleapis.com/auth/drive.file'; 
+
+  let tokenClient;
+  let gapiInited = false;
+  let gisInited = false;
+  
+  // Drive State & Polling
+  let rootFolderId = null;
+  let screenshotsFolderId = null;
+  let csvFileId = null;
+  let lastModifiedTime = null;
+  let autoRefreshInterval = null;
+
+  // App State
+  let trades = [];
+  let editingSerial = null;
+  let formScreenshots = []; 
+  let pendingScreenshotDeletions = [];
+
+  const HEADERS = ["SerialNo","DateTime","StockName","StockSymbol","Side","Quantity","EntryPrice","ExitPrice","StopLoss","Target","SLTargetHit","StrategyName","Notes","PnL","PnLPercent","Result","Screenshots","AddedAt"];
+  const FIELD_MAP = {SerialNo:"serialNo", DateTime:"dateTime", StockName:"stockName", StockSymbol:"stockSymbol", Side:"side", Quantity:"quantity", EntryPrice:"entryPrice", ExitPrice:"exitPrice", StopLoss:"stopLoss", Target:"target", SLTargetHit:"slTargetHit", StrategyName:"strategyName", Notes:"notes", PnL:"pnl", PnLPercent:"pnlPercent", Result:"result", Screenshots:"screenshots", AddedAt:"addedAt"};
+
+  const $ = id => document.getElementById(id);
+  const val = id => $(id).value;
+  function toast(msg, isErr){
+    const t = $("toast"); t.textContent = msg; t.className = isErr ? "show err" : "show";
+    clearTimeout(toast._h); toast._h = setTimeout(()=>{ t.className = ""; }, 3200);
+  }
+  function timestamp(){ const d=new Date(), p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }
+
+  function fmtMoney(n){
+    if(n === null || n === undefined || isNaN(n)) return "—";
+    const s = n.toLocaleString("en-IN",{minimumFractionDigits:2, maximumFractionDigits:2});
+    return (n < 0 ? "-₹" + s.replace("-","") : "₹" + s);
+  }
+  function fmtNum(n){
+    if(n === null || n === undefined || isNaN(n)) return "—";
+    return n.toLocaleString("en-IN",{maximumFractionDigits:2});
+  }
+
+  // 1. Initialize Google APIs & Persist Session
+  function gapiLoaded() { gapi.load('client', initializeGapiClient); }
+  async function initializeGapiClient() {
+    await gapi.client.init({ discoveryDocs: [DISCOVERY_DOC] });
+    gapiInited = true; checkExistingAuth();
+  }
+  function gisLoaded() {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID, scope: SCOPES, callback: '',
+    });
+    gisInited = true; checkExistingAuth();
+  }
+
+  function checkExistingAuth() {
+    if(!gapiInited || !gisInited) return;
+    
+    // Check localStorage to see if we have a valid session
+    const storedAuth = localStorage.getItem('tm_drive_auth');
+    if (storedAuth) {
+      const auth = JSON.parse(storedAuth);
+      // Give a 1-minute buffer for expiration
+      if (Date.now() < auth.expiresAt - 60000) {
+        gapi.client.setToken({ access_token: auth.token });
+        bootLoadDrive(); // Jump straight in
+        return;
+      } else {
+        localStorage.removeItem('tm_drive_auth');
+      }
+    }
+    
+    // If no valid session, enable the Connect button
+    const btn = $('btn-connect');
+    btn.textContent = 'Connect Google Drive';
+    btn.disabled = false;
+  }
+
+  $('btn-connect').onclick = () => {
+    tokenClient.callback = async (resp) => {
+      if (resp.error !== undefined) { showGateError(resp.error); return; }
+      
+      // Save token to localStorage for persistent sessions
+      localStorage.setItem('tm_drive_auth', JSON.stringify({
+        token: resp.access_token,
+        expiresAt: Date.now() + (resp.expires_in * 1000)
+      }));
+      
+      await bootLoadDrive();
+    };
+    if (gapi.client.getToken() === null) {
+      tokenClient.requestAccessToken({prompt: 'consent'});
+    } else {
+      tokenClient.requestAccessToken({prompt: ''});
+    }
+  };
+
+  $('btn-disconnect').onclick = () => {
+    if(!confirm("Sign out of Google Drive?")) return;
+    const token = gapi.client.getToken();
+    if(token !== null) google.accounts.oauth2.revoke(token.access_token);
+    gapi.client.setToken('');
+    localStorage.removeItem('tm_drive_auth'); // Clear persistent session
+    if(autoRefreshInterval) clearInterval(autoRefreshInterval);
+    
+    $('app').style.display = 'none';
+    $('gate').style.display = 'flex';
+    $('btn-refresh').style.display = 'none';
+    trades = []; rootFolderId = null; csvFileId = null;
+    checkExistingAuth();
+  };
+
+  function showGateError(msg){ $('gate-error').textContent = msg; $('gate-error').style.display = "block"; }
+
+  // 2. Drive Infrastructure Setup
+  async function bootLoadDrive(){
+    try {
+      toast("Connecting to Drive ecosystem...");
+      $('btn-connect').textContent = "Syncing...";
+      $('btn-connect').disabled = true;
+
+      let res = await gapi.client.drive.files.list({ q: "name='TradingManager' and mimeType='application/vnd.google-apps.folder' and trashed=false", spaces: 'drive' });
+      if(res.result.files.length > 0) rootFolderId = res.result.files[0].id;
+      else rootFolderId = (await gapi.client.drive.files.create({ resource: { name: 'TradingManager', mimeType: 'application/vnd.google-apps.folder' }, fields: 'id' })).result.id;
+
+      res = await gapi.client.drive.files.list({ q: `name='screenshots' and '${rootFolderId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`, spaces: 'drive' });
+      if(res.result.files.length > 0) screenshotsFolderId = res.result.files[0].id;
+      else screenshotsFolderId = (await gapi.client.drive.files.create({ resource: { name: 'screenshots', parents: [rootFolderId], mimeType: 'application/vnd.google-apps.folder' }, fields: 'id' })).result.id;
+
+      res = await gapi.client.drive.files.list({ q: `name='MyTradingJournal.csv' and '${rootFolderId}' in parents and trashed=false`, spaces: 'drive', fields: 'files(id, modifiedTime)' });
+      
+      if(res.result.files.length > 0) {
+        csvFileId = res.result.files[0].id;
+        lastModifiedTime = res.result.files[0].modifiedTime;
+        
+        const fileRes = await gapi.client.drive.files.get({ fileId: csvFileId, alt: 'media' });
+        const text = fileRes.body || "";
+        trades = text.trim() ? parseTradesFromCSV(text) : [];
+      } else {
+        const text = HEADERS.join(",") + "\n";
+        csvFileId = await saveCSVToDrive(null, text, rootFolderId);
+        trades = [];
+      }
+
+      $('gate').style.display = 'none';
+      $('app').style.display = 'block';
+      $('btn-refresh').style.display = 'inline-flex';
+      populateFilterOptions(); applyFilters();
+      toast("Connected and synced successfully.");
+
+      // Start auto-refresh background task
+      if(autoRefreshInterval) clearInterval(autoRefreshInterval);
+      autoRefreshInterval = setInterval(() => fetchLatestCSV(false), 15000); // 15 seconds
+
+    } catch(err) {
+      showGateError(err.message || "Failed to initialize Drive.");
+      $('btn-connect').textContent = "Connect Google Drive";
+      $('btn-connect').disabled = false;
+      localStorage.removeItem('tm_drive_auth');
+    }
+  }
+
+  // 3. Drive Sync & Fetch Operations
+  async function fetchLatestCSV(showToast = false) {
+    if(!csvFileId) return;
+    try {
+      if(showToast) toast("Checking for updates...");
+      
+      // Fetch only metadata to see if the file changed since we last downloaded it
+      const metaRes = await gapi.client.drive.files.get({ fileId: csvFileId, fields: 'modifiedTime' });
+      const remoteModTime = metaRes.result.modifiedTime;
+      
+      if (remoteModTime !== lastModifiedTime) {
+        const fileRes = await gapi.client.drive.files.get({ fileId: csvFileId, alt: 'media' });
+        const text = fileRes.body || "";
+        trades = text.trim() ? parseTradesFromCSV(text) : [];
+        lastModifiedTime = remoteModTime;
+        
+        populateFilterOptions();
+        applyFilters();
+        if(showToast) toast("Journal updated from cloud.");
+      } else {
+        if(showToast) toast("Journal is already up to date.");
+      }
+    } catch(e) {
+      console.error("Auto-refresh failed", e);
+      if(showToast) toast("Refresh failed.", true);
+    }
+  }
+
+  $('btn-refresh').onclick = () => fetchLatestCSV(true);
+
+  async function saveCSVToDrive(existingId, text, folderId) {
+    const boundary = '-------314159265358979323846';
+    const delimiter = "\r\n--" + boundary + "\r\n";
+    const close_delim = "\r\n--" + boundary + "--";
+    const contentType = 'text/csv';
+    const metadata = existingId ? { mimeType: contentType } : { name: 'MyTradingJournal.csv', parents: [folderId], mimeType: contentType };
+    const multipartRequestBody = delimiter + 'Content-Type: application/json\r\n\r\n' + JSON.stringify(metadata) + delimiter + 'Content-Type: ' + contentType + '\r\n\r\n' + text + close_delim;
+    
+    const request = gapi.client.request({
+      path: existingId ? `/upload/drive/v3/files/${existingId}` : '/upload/drive/v3/files',
+      method: existingId ? 'PATCH' : 'POST',
+      params: { uploadType: 'multipart' },
+      headers: { 'Content-Type': 'multipart/related; boundary="' + boundary + '"' },
+      body: multipartRequestBody
+    });
+    
+    const response = await request;
+    
+    // Update local lastModifiedTime so the auto-refresh doesn't immediately overwrite our changes
+    const metaRes = await gapi.client.drive.files.get({ fileId: response.result.id, fields: 'modifiedTime' });
+    lastModifiedTime = metaRes.result.modifiedTime;
+    
+    return response.result.id;
+  }
+
+  async function saveScreenshotToDrive(file, filename) {
+    const metadata = { name: filename, parents: [screenshotsFolderId] };
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+    form.append('file', file);
+
+    const token = gapi.client.getToken().access_token;
+    const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+      method: 'POST',
+      headers: new Headers({ 'Authorization': 'Bearer ' + token }),
+      body: form
+    });
+    const data = await res.json();
+    if(data.error) throw new Error(data.error.message);
+    return data.id; 
+  }
+
+  async function loadScreenshotObjectURL(fileId) {
+    const token = gapi.client.getToken().access_token;
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
+      headers: new Headers({ 'Authorization': 'Bearer ' + token })
+    });
+    if(!res.ok) throw new Error("Failed to fetch image");
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  }
+
+  // 4. CSV Parser / Serializer
+  function parseCSVRaw(text){
+    const rows = []; let row = [], field = "", inQuotes = false;
+    text = text.replace(/\r\n/g,"\n").replace(/\r/g,"\n");
+    for(let i=0;i<text.length;i++){
+      const c = text[i];
+      if(inQuotes){
+        if(c === '"'){ if(text[i+1] === '"'){ field += '"'; i++; } else { inQuotes = false; } } else field += c;
+      } else {
+        if(c === '"') inQuotes = true; else if(c === ","){ row.push(field); field = ""; } else if(c === "\n"){ row.push(field); rows.push(row); row = []; field = ""; } else field += c;
+      }
+    }
+    if(field.length || row.length){ row.push(field); rows.push(row); }
+    return rows.filter(r => !(r.length === 1 && r[0].trim() === ""));
+  }
+  function csvEscape(v){ v = (v === null || v === undefined) ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
+  function tradesToCSV(list){
+    const lines = [HEADERS.join(",")];
+    for(const t of list){
+      lines.push(HEADERS.map(h => {
+        if(h === "Screenshots") return csvEscape((t.screenshots || []).join(";"));
+        return csvEscape(t[FIELD_MAP[h]]);
+      }).join(","));
+    }
+    return lines.join("\n") + "\n";
+  }
+  function parseTradesFromCSV(text){
+    const rows = parseCSVRaw(text); if(rows.length === 0) return [];
+    const header = rows[0];
+    return rows.slice(1).map(r => {
+      const obj = {}; header.forEach((h,i) => { obj[FIELD_MAP[h] || h] = (r[i] !== undefined ? r[i] : ""); });
+      obj.serialNo = parseInt(obj.serialNo, 10) || 0;
+      obj.quantity = obj.quantity === "" ? 0 : parseFloat(obj.quantity);
+      obj.entryPrice = (obj.entryPrice === "" || obj.entryPrice === undefined) ? null : parseFloat(obj.entryPrice);
+      obj.exitPrice = (obj.exitPrice === "" || obj.exitPrice === undefined) ? null : parseFloat(obj.exitPrice);
+      obj.stopLoss = (obj.stopLoss === "" || obj.stopLoss === undefined) ? null : parseFloat(obj.stopLoss);
+      obj.target = (obj.target === "" || obj.target === undefined) ? null : parseFloat(obj.target);
+      obj.screenshots = (obj.screenshots || "").split(";").map(s => s.trim()).filter(Boolean);
+      recompute(obj); return obj;
+    }).filter(t => t.serialNo);
+  }
+  function recompute(t){
+    if(t.entryPrice === null || isNaN(t.entryPrice) || t.exitPrice === null || t.exitPrice === undefined || isNaN(t.exitPrice)){ 
+      t.pnl = null; t.pnlPercent = null; t.result = "Open"; return; 
+    }
+    const diff = (t.side === "Short") ? (t.entryPrice - t.exitPrice) : (t.exitPrice - t.entryPrice);
+    t.pnl = Math.round(diff * (t.quantity || 0) * 100) / 100;
+    t.pnlPercent = t.entryPrice ? Math.round((diff / t.entryPrice) * 100 * 100) / 100 : null;
+    t.result = t.pnl > 0 ? "Win" : (t.pnl < 0 ? "Loss" : "Breakeven");
+  }
+
+  // 5. Form Logic
+  function readForm(){
+    return {
+      dateTime: val("f-datetime"), stockName: val("f-name").trim(), stockSymbol: val("f-symbol").trim().toUpperCase(),
+      side: val("f-side"), quantity: parseFloat(val("f-qty")) || 0,
+      entryPrice: val("f-entry") === "" ? null : parseFloat(val("f-entry")), 
+      exitPrice: val("f-exit") === "" ? null : parseFloat(val("f-exit")),
+      stopLoss: val("f-sl") === "" ? null : parseFloat(val("f-sl")), 
+      target: val("f-target") === "" ? null : parseFloat(val("f-target")),
+      slTargetHit: val("f-slhit"), strategyName: val("f-strategy").trim(), notes: val("f-notes")
+    };
+  }
+  function clearForm(){
+    ["f-datetime","f-name","f-symbol","f-qty","f-entry","f-exit","f-sl","f-target","f-strategy","f-notes"].forEach(id => $(id).value = "");
+    $("f-side").value = "Long"; $("f-slhit").value = "";
+    formScreenshots.forEach(s => { if(s.url) URL.revokeObjectURL(s.url); });
+    formScreenshots = []; pendingScreenshotDeletions = [];
+    renderShotThumbs();
+  }
+  function renderShotThumbs(){
+    $("shot-thumbs").innerHTML = formScreenshots.map((s, i) => {
+      if(!s.url) return `<div class="shot-thumb loading">missing<button type="button" class="shot-remove" data-idx="${i}">&times;</button></div>`;
+      return `<div class="shot-thumb ${s.kind === "new" ? "pending" : ""}"><img src="${s.url}"><button type="button" class="shot-remove" data-idx="${i}">&times;</button></div>`;
+    }).join("");
+  }
+  
+  $('btn-add-shots').onclick = () => $('f-shots-input').click();
+  $('f-shots-input').onchange = (e) => {
+    Array.from(e.target.files).filter(f => f.type.startsWith("image/")).forEach(file => {
+      formScreenshots.push({ kind:"new", file, url: URL.createObjectURL(file) });
+    });
+    renderShotThumbs(); e.target.value = "";
+  };
+  $('shot-thumbs').onclick = (e) => {
+    if(e.target.classList.contains('shot-remove')){
+      const idx = parseInt(e.target.dataset.idx, 10);
+      const s = formScreenshots[idx];
+      if(s.kind === "existing") pendingScreenshotDeletions.push(s.id);
+      if(s.url) URL.revokeObjectURL(s.url);
+      formScreenshots.splice(idx, 1);
+      renderShotThumbs();
+    }
+  };
+
+  async function resolveFormScreenshots(stockName, dateTime){
+    const outIds = [];
+    for(let i=0; i<formScreenshots.length; i++){
+      const s = formScreenshots[i];
+      if(s.kind === "existing") outIds.push(s.id);
+      else {
+        const ext = s.file.name.split('.').pop() || 'png';
+        const filename = `${stockName.replace(/[^a-zA-Z0-9]/g,'')}_${dateTime.replace(/[^a-zA-Z0-9]/g,'')}_${i+1}.${ext}`;
+        const driveId = await saveScreenshotToDrive(s.file, filename);
+        outIds.push(driveId);
+      }
+    }
+    return outIds;
+  }
+
+  $('btn-submit').onclick = async () => {
+    const data = readForm();
+    if(!data.dateTime || !data.stockName || data.entryPrice===null){ toast("Date, Stock, and Entry Price are required.", true); return; }
+    
+    $('btn-submit').disabled = true; toast("Saving trade to Drive...");
+    try {
+      data.screenshots = await resolveFormScreenshots(data.stockName, data.dateTime);
+      
+      const serialNo = editingSerial || (trades.reduce((m,t) => Math.max(m, t.serialNo), 0) + 1);
+      if(editingSerial){
+        const idx = trades.findIndex(t => t.serialNo === editingSerial);
+        data.serialNo = editingSerial; data.addedAt = trades[idx].addedAt;
+        recompute(data); trades[idx] = data;
+        editingSerial = null; $('form-title').textContent = "Add New Trade"; $('btn-submit').textContent = "Add Trade";
+      } else {
+        data.serialNo = serialNo; data.addedAt = timestamp();
+        recompute(data); trades.push(data);
+      }
+
+      await saveCSVToDrive(csvFileId, tradesToCSV(trades), null);
+
+      for(const fileId of pendingScreenshotDeletions) {
+        try { await gapi.client.drive.files.delete({ fileId: fileId }); } catch(e){}
+      }
+      
+      clearForm(); populateFilterOptions(); applyFilters(); toast("Saved to Drive successfully.");
+    } catch(err) {
+      toast("Error saving: " + err.message, true);
+    }
+    $('btn-submit').disabled = false;
+  };
+  $('btn-cancel').onclick = clearForm;
+
+  async function startEdit(serial){
+    const t = trades.find(x => x.serialNo === serial); if(!t) return;
+    editingSerial = serial; $('form-title').textContent = "Edit Trade #" + serial; $('btn-submit').textContent = "Update Trade";
+    $("f-datetime").value = t.dateTime || "";
+    $("f-name").value = t.stockName || "";
+    $("f-symbol").value = t.stockSymbol || "";
+    $("f-qty").value = t.quantity ?? "";
+    $("f-entry").value = t.entryPrice ?? "";
+    $("f-exit").value = t.exitPrice ?? "";
+    $("f-sl").value = t.stopLoss ?? "";
+    $("f-target").value = t.target ?? "";
+    $("f-strategy").value = t.strategyName || "";
+    $("f-notes").value = t.notes || "";
+    $('f-side').value = t.side || "Long"; 
+    $('f-slhit').value = t.slTargetHit || "";
+    
+    formScreenshots = []; renderShotThumbs();
+    for(const fileId of (t.screenshots || [])){
+      try{
+        const url = await loadScreenshotObjectURL(fileId);
+        formScreenshots.push({ kind:"existing", id: fileId, url });
+      }catch(e){ formScreenshots.push({ kind:"existing", id: fileId, url: null }); }
+      renderShotThumbs();
+    }
+    $("add-card").scrollIntoView({ behavior:"smooth" });
+  }
+
+  // 6. Statistics Calculations
+  function computeStreaks(list){
+    const sorted = [...list]
+      .filter(t => t.result === "Win" || t.result === "Loss")
+      .sort((a,b) => new Date(a.dateTime) - new Date(b.dateTime));
+    let maxWin = 0, maxLoss = 0, curWin = 0, curLoss = 0;
+    for(const t of sorted){
+      if(t.result === "Win"){ curWin++; curLoss = 0; }
+      else { curLoss++; curWin = 0; }
+      maxWin = Math.max(maxWin, curWin);
+      maxLoss = Math.max(maxLoss, curLoss);
+    }
+    return { maxWin, maxLoss };
+  }
+
+  function computeStats(list){
+    const closed = list.filter(t => t.pnl !== null && t.pnl !== undefined);
+    const wins = closed.filter(t => t.result === "Win");
+    const losses = closed.filter(t => t.result === "Loss");
+    const winRate = (wins.length + losses.length) > 0 ? (wins.length / (wins.length + losses.length)) * 100 : 0;
+    const netPL = closed.reduce((s,t) => s + t.pnl, 0);
+    const avgWin = wins.length ? wins.reduce((s,t) => s + t.pnl, 0) / wins.length : 0;
+    const avgLoss = losses.length ? losses.reduce((s,t) => s + t.pnl, 0) / losses.length : 0;
+    const largestWin = wins.length ? Math.max(...wins.map(t => t.pnl)) : 0;
+    const largestLoss = losses.length ? Math.min(...losses.map(t => t.pnl)) : 0;
+    const pctClosed = closed.filter(t => t.pnlPercent !== null && t.pnlPercent !== undefined && !isNaN(t.pnlPercent));
+    const avgPnlPercent = pctClosed.length ? pctClosed.reduce((s,t) => s + t.pnlPercent, 0) / pctClosed.length : 0;
+    const { maxWin, maxLoss } = computeStreaks(list);
+    return {
+      total: list.length, wins: wins.length, losses: losses.length, winRate,
+      netPL, avgWin, avgLoss, largestWin, largestLoss, maxWin, maxLoss, avgPnlPercent
+    };
+  }
+
+  function statBox(label, value, cls){
+    return `<div class="stat-box"><div class="lbl">${label}</div><div class="val ${cls||''}">${value}</div></div>`;
+  }
+
+  function renderStats(list){
+    const s = computeStats(list);
+    $("stats-grid").innerHTML = [
+      statBox("Total Trades", fmtNum(s.total)),
+      statBox("Wins", fmtNum(s.wins), "pos"),
+      statBox("Losses", fmtNum(s.losses), "neg"),
+      statBox("Win Rate", s.winRate.toFixed(1) + "%"),
+      statBox("Avg P/L %", s.avgPnlPercent.toFixed(2) + "%", s.avgPnlPercent > 0 ? "pos" : (s.avgPnlPercent < 0 ? "neg" : "")),
+      statBox("Net P/L", fmtMoney(s.netPL), s.netPL > 0 ? "pos" : (s.netPL < 0 ? "neg" : "")),
+      statBox("Avg Win", fmtMoney(s.avgWin), "pos"),
+      statBox("Avg Loss", fmtMoney(s.avgLoss), "neg"),
+      statBox("Largest Win", fmtMoney(s.largestWin), "pos"),
+      statBox("Largest Loss", fmtMoney(s.largestLoss), "neg"),
+      statBox("Max Win Streak", fmtNum(s.maxWin), "pos"),
+      statBox("Max Loss Streak", fmtNum(s.maxLoss), "neg"),
+    ].join("");
+  }
+
+  function renderChart(list){
+    const stratFilter = val("chart-strategy");
+    const scoped = stratFilter ? list.filter(t => t.strategyName === stratFilter) : list;
+    const wins = scoped.filter(t => t.result === "Win").length;
+    const losses = scoped.filter(t => t.result === "Loss").length;
+    const wrap = $("chart-wrap");
+    const max = Math.max(wins, losses, 1);
+    const W = 420, H = 220, barW = 110, gap = 70, baseY = H - 34;
+    const winH = (wins / max) * (H - 70);
+    const lossH = (losses / max) * (H - 70);
+    const x1 = W/2 - gap/2 - barW;
+    const x2 = W/2 + gap/2;
+
+    if(wins === 0 && losses === 0){
+      wrap.innerHTML = '<div class="chart-empty">No closed trades yet for this selection.</div>';
+      return;
+    }
+
+    wrap.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:460px;">
+      <line x1="20" y1="${baseY}" x2="${W-20}" y2="${baseY}" stroke="#242938" stroke-width="1"/>
+      <rect x="${x1}" y="${baseY - winH}" width="${barW}" height="${winH}" rx="6" fill="#33D690"/>
+      <text x="${x1 + barW/2}" y="${baseY - winH - 10}" text-anchor="middle" fill="#33D690" font-family="JetBrains Mono, monospace" font-size="16" font-weight="700">${wins}</text>
+      <text x="${x1 + barW/2}" y="${baseY + 22}" text-anchor="middle" fill="#8892A6" font-family="Inter, sans-serif" font-size="12">Wins</text>
+
+      <rect x="${x2}" y="${baseY - lossH}" width="${barW}" height="${lossH}" rx="6" fill="#F2555F"/>
+      <text x="${x2 + barW/2}" y="${baseY - lossH - 10}" text-anchor="middle" fill="#F2555F" font-family="JetBrains Mono, monospace" font-size="16" font-weight="700">${losses}</text>
+      <text x="${x2 + barW/2}" y="${baseY + 22}" text-anchor="middle" fill="#8892A6" font-family="Inter, sans-serif" font-size="12">Losses</text>
+    </svg>`;
+  }
+
+  $("chart-strategy").addEventListener("change", applyFilters);
+
+  // 7. UI Rendering & Filter Options
+  function populateFilterOptions(){
+    const stocks = [...new Set(trades.map(t=>t.stockName))].filter(Boolean).sort();
+    const strats = [...new Set(trades.map(t=>t.strategyName))].filter(Boolean).sort();
+    const fill = (id, arr, lbl) => { const s=$(id); const prev=s.value; s.innerHTML=`<option value="">${lbl}</option>` + arr.map(a=>`<option value="${a}">${a}</option>`).join(''); if(arr.includes(prev)) s.value=prev; };
+    fill("flt-stock", stocks, "All"); fill("flt-strategy", strats, "All"); fill("chart-strategy", strats, "All Strategies");
+    $("dl-stock-names").innerHTML = stocks.map(o=>`<option value="${o}"></option>`).join('');
+    $("dl-strategies").innerHTML = strats.map(o=>`<option value="${o}"></option>`).join('');
+  }
+
+  function applyFilters(){
+    const f = { q:val("flt-search").toLowerCase(), from:val("flt-from"), to:val("flt-to"), stock:val("flt-stock"), strategy:val("flt-strategy"), side:val("flt-side"), out:val("flt-outcome") };
+    const list = trades.filter(t => {
+      if(f.q && !(t.stockName||"").toLowerCase().includes(f.q)) return false;
+      const d = t.dateTime ? t.dateTime.split("T")[0] : "";
+      if(f.from && d && d < f.from) return false; if(f.to && d && d > f.to) return false;
+      if(f.stock && t.stockName !== f.stock) return false; if(f.strategy && t.strategyName !== f.strategy) return false;
+      if(f.side && t.side !== f.side) return false; if(f.out && t.result !== f.out) return false;
+      return true;
+    }).sort((a,b) => b.serialNo - a.serialNo);
+    renderStats(list);
+    renderChart(list);
+    renderTable(list);
+  }
+  ["flt-search","flt-from","flt-to","flt-stock","flt-strategy","flt-side","flt-outcome"].forEach(id => $(id).oninput = applyFilters);
+
+  function renderTable(list){
+    $("list-count").textContent = list.length + " trades";
+    if(!list.length) { $("table-body").innerHTML = ""; $("empty-state").style.display = "block"; return; }
+    $("empty-state").style.display = "none";
+    $("table-body").innerHTML = list.map(t => `
+      <tr>
+        <td class="num">${t.serialNo}</td><td>${(t.dateTime||'').replace('T',' ')}</td><td>${t.stockName||''}</td><td>${t.stockSymbol||''}</td><td>${t.side}</td>
+        <td class="num">${t.quantity}</td><td class="num">${t.entryPrice}</td><td class="num">${t.exitPrice||'—'}</td>
+        <td class="num">${t.stopLoss||'—'}</td><td class="num">${t.target||'—'}</td><td>${t.slTargetHit||'—'}</td><td>${t.strategyName||'—'}</td>
+        <td class="notes-cell"><div class="notes-scroll">${t.notes||''}</div></td>
+        <td class="num ${t.pnl>0?'pos':(t.pnl<0?'neg':'')}">${t.pnl!==null?t.pnl:'—'}</td>
+        <td class="num ${t.pnlPercent>0?'pos':(t.pnlPercent<0?'neg':'')}">${t.pnlPercent!==null?t.pnlPercent+'%':'—'}</td>
+        <td><span class="pill pill-${(t.result||'open').toLowerCase().substring(0,4)}">${t.result}</span></td>
+        <td>${t.screenshots?.length ? `<button class="shots-badge" data-action="shots" data-serial="${t.serialNo}">&#128247; ${t.screenshots.length}</button>` : '—'}</td>
+        <td class="num">${t.addedAt||'—'}</td>
+        <td><div class="row-actions"><button class="icon-btn" data-action="edit" data-serial="${t.serialNo}">Edit</button><button class="icon-btn del" data-action="delete" data-serial="${t.serialNo}">Del</button></div></td>
+      </tr>
+    `).join("");
+  }
+
+  $('table-body').onclick = async (e) => {
+    const btn = e.target.closest("button[data-action]"); if(!btn) return;
+    const serial = parseInt(btn.dataset.serial, 10);
+    if(btn.dataset.action === "edit") startEdit(serial);
+    if(btn.dataset.action === "delete"){
+      if(!confirm("Delete trade?")) return;
+      const t = trades.find(x => x.serialNo === serial);
+      trades = trades.filter(x => x.serialNo !== serial);
+      await saveCSVToDrive(csvFileId, tradesToCSV(trades), null);
+      for(const fileId of (t.screenshots||[])){ try{ await gapi.client.drive.files.delete({ fileId: fileId }); }catch(e){} }
+      applyFilters(); toast("Trade deleted.");
+    }
+    if(btn.dataset.action === "shots") openLightbox(serial);
+  };
+
+  // 8. Advanced Lightbox (Zoom & Pan)
+  let lbSerial=null, lbIndex=0, lbUrls=[];
+  let lbScale=1, lbPanX=0, lbPanY=0;
+  let lbDragging=false, lbDragStart={x:0, y:0}, lbPanStart={x:0, y:0};
+  const LB_MIN_SCALE=1, LB_MAX_SCALE=6, LB_STEP=0.5;
+
+  async function openLightbox(serial){
+    const t = trades.find(x => x.serialNo === serial); if(!t || !t.screenshots?.length) return;
+    lbSerial = serial; lbIndex = 0; lbUrls = new Array(t.screenshots.length).fill(null);
+    $("lightbox").classList.add("show"); renderLbImg();
+  }
+
+  async function renderLbImg(){
+    const t = trades.find(x => x.serialNo === lbSerial);
+    if(!t || !t.screenshots.length){ closeLightbox(); return; }
+    if(lbIndex >= t.screenshots.length) lbIndex = t.screenshots.length - 1; if(lbIndex < 0) lbIndex = 0;
+    $("lb-count").textContent = `${lbIndex + 1} / ${t.screenshots.length}`;
+    resetLbZoom();
+    try{
+      if(!lbUrls[lbIndex]) lbUrls[lbIndex] = await loadScreenshotObjectURL(t.screenshots[lbIndex]);
+      $("lb-img").src = lbUrls[lbIndex];
+    }catch(e){ $("lb-img").src = ""; toast("Could not load image.", true); }
+  }
+
+  function applyLbTransform(){
+    $("lb-img").style.transform = `translate(${lbPanX}px, ${lbPanY}px) scale(${lbScale})`;
+    $("lb-zoom-level").textContent = Math.round(lbScale * 100) + "%";
+    $("lb-img-wrap").classList.toggle("zoomed", lbScale > 1);
+  }
+
+  function resetLbZoom(){
+    lbScale = 1; lbPanX = 0; lbPanY = 0;
+    applyLbTransform();
+  }
+
+  function setLbScale(newScale){
+    lbScale = Math.min(LB_MAX_SCALE, Math.max(LB_MIN_SCALE, newScale));
+    if(lbScale === LB_MIN_SCALE){ lbPanX = 0; lbPanY = 0; }
+    applyLbTransform();
+  }
+
+  $("lb-zoom-in").onclick = () => setLbScale(lbScale + LB_STEP);
+  $("lb-zoom-out").onclick = () => setLbScale(lbScale - LB_STEP);
+  $("lb-zoom-reset").onclick = () => resetLbZoom();
+
+  $("lb-img-wrap").addEventListener("wheel", (e) => {
+    e.preventDefault();
+    setLbScale(lbScale + (e.deltaY < 0 ? LB_STEP : -LB_STEP));
+  }, { passive: false });
+
+  $("lb-img-wrap").addEventListener("mousedown", (e) => {
+    if(lbScale <= LB_MIN_SCALE) return;
+    lbDragging = true;
+    $("lb-img-wrap").classList.add("dragging");
+    lbDragStart = { x: e.clientX, y: e.clientY };
+    lbPanStart = { x: lbPanX, y: lbPanY };
+    e.preventDefault();
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if(!lbDragging) return;
+    lbPanX = lbPanStart.x + (e.clientX - lbDragStart.x);
+    lbPanY = lbPanStart.y + (e.clientY - lbDragStart.y);
+    applyLbTransform();
+  });
+
+  window.addEventListener("mouseup", () => {
+    if(lbDragging){ lbDragging = false; $("lb-img-wrap").classList.remove("dragging"); }
+  });
+
+  $("lb-img-wrap").addEventListener("dblclick", () => {
+    lbScale > LB_MIN_SCALE ? resetLbZoom() : setLbScale(2.5);
+  });
+
+  function closeLightbox(){ 
+    $("lightbox").classList.remove("show"); 
+    lbUrls.forEach(u=>{if(u)URL.revokeObjectURL(u);}); 
+    lbUrls=[]; lbSerial=null; 
+    resetLbZoom(); 
+  }
+
+  $("lb-close").onclick = closeLightbox; 
+  $("lb-prev").onclick = ()=>{lbIndex--; renderLbImg();}; 
+  $("lb-next").onclick = ()=>{lbIndex++; renderLbImg();};
+
+  document.addEventListener("keydown", (e) => {
+    if(!$("lightbox").classList.contains("show")) return; 
+    if(e.key === "Escape") closeLightbox();
+    if(e.key === "ArrowLeft"){ lbIndex--; renderLbImg(); }
+    if(e.key === "ArrowRight"){ lbIndex++; renderLbImg(); }
+    if(e.key === "+" || e.key === "="){ setLbScale(lbScale + LB_STEP); }
+    if(e.key === "-" || e.key === "_"){ setLbScale(lbScale - LB_STEP); }
+  });
+
+  // Handle lightbox image deletion properly with Drive API
+  $("lb-delete").onclick = async () => {
+    const t = trades.find(x => x.serialNo === lbSerial);
+    if(!t || !t.screenshots.length) return;
+    if(!confirm("Delete this screenshot? This cannot be undone.")) return;
+    
+    const fileId = t.screenshots[lbIndex];
+    const prevList = t.screenshots.slice();
+    t.screenshots = t.screenshots.filter(f => f !== fileId);
+    
+    try {
+      await saveCSVToDrive(csvFileId, tradesToCSV(trades), null);
+    } catch(e) {
+      t.screenshots = prevList;
+      toast("Could not save file: " + e.message, true);
+      return;
+    }
+    
+    try { await gapi.client.drive.files.delete({ fileId: fileId }); } catch(e){}
+    
+    if(lbUrls[lbIndex]) URL.revokeObjectURL(lbUrls[lbIndex]);
+    lbUrls.splice(lbIndex, 1);
+    toast("Screenshot deleted.");
+    
+    if(t.screenshots.length === 0){ closeLightbox(); }
+    else { await renderLbImg(); }
+    applyFilters();
+  };
+
+</script>
+</body>
+</html>
