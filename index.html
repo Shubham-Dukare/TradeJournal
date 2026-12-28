@@ -821,7 +821,7 @@
   function matchesSearch(trade, query){
     const normalizedQuery = String(query || "").trim().toLowerCase();
     return !normalizedQuery || [trade.stockName, trade.stockSymbol]
-      .some(value => String(value || "").toLowerCase().includes(normalizedQuery));
+      .some(value => String(value || "").trim().toLowerCase().includes(normalizedQuery));
   }
 
   function applyFilters(){
