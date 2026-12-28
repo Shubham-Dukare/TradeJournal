@@ -5,9 +5,10 @@ Trading Manager is a browser-based trading journal that stores trades and screen
 ## Features
 
 - Record, edit, and delete trades
+- Record a trader name or initials for each trade
 - Calculate profit/loss and profit/loss percentage
 - Track win rate, average wins/losses, streaks, and net profit/loss
-- Filter trades by date, stock, strategy, side, and result
+- Filter trades by date, stock, strategy, trader, side, and result
 - Upload and browse screenshots
 - Automatically sync trades from Google Drive
 - Preserve the Google sign-in session in the browser
