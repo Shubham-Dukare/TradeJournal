@@ -81,8 +81,8 @@
   .btn-add:disabled{opacity:0.6; cursor:not-allowed;}
   .btn-cancel{background:transparent; border:1px solid var(--border); color:var(--muted);}
 
-  .filters-grid{display:grid; grid-template-columns:1.6fr 1fr 1fr 1fr 1fr 1fr 1fr; gap:12px; align-items:end;}
-  .filter-reset{grid-column:span 7; text-align:right;}
+  .filters-grid{display:grid; grid-template-columns:1.6fr repeat(7,1fr); gap:12px; align-items:end;}
+  .filter-reset{grid-column:span 8; text-align:right;}
   .filter-reset button{background:transparent;border:none;color:var(--muted); font-size:12px; text-decoration:underline; padding:4px 0;}
 
   .stats-grid{display:grid; grid-template-columns:repeat(6,1fr); gap:12px;}
@@ -206,6 +206,7 @@
       <div class="field"><label>Target</label><input type="number" id="f-target" min="0" step="0.01" placeholder="0.00"></div>
       <div class="field"><label>Stop Loss / Target Hit?</label><select id="f-slhit"><option value="">&mdash;</option><option value="Yes">Yes</option><option value="No">No</option></select></div>
       <div class="field span-2"><label>Strategy Name</label><input type="text" id="f-strategy" list="dl-strategies" autocomplete="off"></div>
+      <div class="field"><label>Trader</label><input type="text" id="f-trader" placeholder="Name or initials" autocomplete="off"></div>
       <div class="field span-4"><label>Notes</label><textarea id="f-notes"></textarea></div>
       <div class="field span-4">
         <label>Screenshots</label>
@@ -229,11 +230,12 @@
   <div class="card">
     <div class="card-head"><div><span class="eyebrow">Refine</span><h2>Search &amp; Filters</h2></div></div>
     <div class="filters-grid">
-      <div class="field"><label>Search (name/symbol)</label><input type="text" id="flt-search"></div>
+      <div class="field"><label>Search (stock name/symbol)</label><input type="text" id="flt-search"></div>
       <div class="field"><label>From</label><input type="date" id="flt-from"></div>
       <div class="field"><label>To</label><input type="date" id="flt-to"></div>
       <div class="field"><label>Stock</label><select id="flt-stock"><option value="">All</option></select></div>
       <div class="field"><label>Strategy</label><select id="flt-strategy"><option value="">All</option></select></div>
+      <div class="field"><label>Trader</label><select id="flt-trader"><option value="">All</option></select></div>
       <div class="field"><label>Side</label><select id="flt-side"><option value="">All</option><option value="Long">Long</option><option value="Short">Short</option></select></div>
       <div class="field"><label>Result</label><select id="flt-outcome"><option value="">All</option><option value="Win">Win</option><option value="Loss">Loss</option><option value="Open">Open</option><option value="Breakeven">Breakeven</option></select></div>
       <div class="filter-reset"><button id="btn-clear-filters">Clear filters</button></div>
@@ -255,7 +257,7 @@
     <div class="table-scroll">
       <table>
         <thead>
-          <tr><th>#</th><th>Date/Time</th><th>Stock</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit</th><th>SL</th><th>Target</th><th>SL/Tgt Hit</th><th>Strategy</th><th>Notes</th><th>P/L</th><th>P/L %</th><th>Result</th><th>Shots</th><th>Added</th><th>Actions</th></tr>
+          <tr><th>#</th><th>Date/Time</th><th>Stock</th><th>Symbol</th><th>Trader</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit</th><th>SL</th><th>Target</th><th>SL/Tgt Hit</th><th>Strategy</th><th>Notes</th><th>P/L</th><th>P/L %</th><th>Result</th><th>Shots</th><th>Added</th><th>Actions</th></tr>
         </thead>
         <tbody id="table-body"></tbody>
       </table>
@@ -316,8 +318,8 @@
   let formScreenshots = []; 
   let pendingScreenshotDeletions = [];
 
-  const HEADERS = ["SerialNo","DateTime","StockName","StockSymbol","Side","Quantity","EntryPrice","ExitPrice","StopLoss","Target","SLTargetHit","StrategyName","Notes","PnL","PnLPercent","Result","Screenshots","AddedAt"];
-  const FIELD_MAP = {SerialNo:"serialNo", DateTime:"dateTime", StockName:"stockName", StockSymbol:"stockSymbol", Side:"side", Quantity:"quantity", EntryPrice:"entryPrice", ExitPrice:"exitPrice", StopLoss:"stopLoss", Target:"target", SLTargetHit:"slTargetHit", StrategyName:"strategyName", Notes:"notes", PnL:"pnl", PnLPercent:"pnlPercent", Result:"result", Screenshots:"screenshots", AddedAt:"addedAt"};
+  const HEADERS = ["SerialNo","DateTime","StockName","StockSymbol","Trader","Side","Quantity","EntryPrice","ExitPrice","StopLoss","Target","SLTargetHit","StrategyName","Notes","PnL","PnLPercent","Result","Screenshots","AddedAt"];
+  const FIELD_MAP = {SerialNo:"serialNo", DateTime:"dateTime", StockName:"stockName", StockSymbol:"stockSymbol", Trader:"trader", Side:"side", Quantity:"quantity", EntryPrice:"entryPrice", ExitPrice:"exitPrice", StopLoss:"stopLoss", Target:"target", SLTargetHit:"slTargetHit", StrategyName:"strategyName", Notes:"notes", PnL:"pnl", PnLPercent:"pnlPercent", Result:"result", Screenshots:"screenshots", AddedAt:"addedAt"};
 
   const $ = id => document.getElementById(id);
   const val = id => $(id).value;
@@ -335,6 +337,11 @@
   function fmtNum(n){
     if(n === null || n === undefined || isNaN(n)) return "—";
     return n.toLocaleString("en-IN",{maximumFractionDigits:2});
+  }
+  function escapeHTML(value){
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+    })[char]);
   }
 
   // 1. Initialize Google APIs & Persist Session
@@ -594,6 +601,7 @@
   function readForm(){
     return {
       dateTime: val("f-datetime"), stockName: val("f-name").trim(), stockSymbol: val("f-symbol").trim().toUpperCase(),
+      trader: val("f-trader").trim(),
       side: val("f-side"), quantity: parseFloat(val("f-qty")) || 0,
       entryPrice: val("f-entry") === "" ? null : parseFloat(val("f-entry")), 
       exitPrice: val("f-exit") === "" ? null : parseFloat(val("f-exit")),
@@ -603,7 +611,7 @@
     };
   }
   function clearForm(){
-    ["f-datetime","f-name","f-symbol","f-qty","f-entry","f-exit","f-sl","f-target","f-strategy","f-notes"].forEach(id => $(id).value = "");
+    ["f-datetime","f-name","f-symbol","f-qty","f-entry","f-exit","f-sl","f-target","f-strategy","f-trader","f-notes"].forEach(id => $(id).value = "");
     $("f-side").value = "Long"; $("f-slhit").value = "";
     formScreenshots.forEach(s => { if(s.url) URL.revokeObjectURL(s.url); });
     formScreenshots = []; pendingScreenshotDeletions = [];
@@ -694,6 +702,7 @@
     $("f-sl").value = t.stopLoss ?? "";
     $("f-target").value = t.target ?? "";
     $("f-strategy").value = t.strategyName || "";
+    $("f-trader").value = t.trader || "";
     $("f-notes").value = t.notes || "";
     $('f-side').value = t.side || "Long"; 
     $('f-slhit').value = t.slTargetHit || "";
@@ -802,19 +811,27 @@
   function populateFilterOptions(){
     const stocks = [...new Set(trades.map(t=>t.stockName))].filter(Boolean).sort();
     const strats = [...new Set(trades.map(t=>t.strategyName))].filter(Boolean).sort();
-    const fill = (id, arr, lbl) => { const s=$(id); const prev=s.value; s.innerHTML=`<option value="">${lbl}</option>` + arr.map(a=>`<option value="${a}">${a}</option>`).join(''); if(arr.includes(prev)) s.value=prev; };
-    fill("flt-stock", stocks, "All"); fill("flt-strategy", strats, "All"); fill("chart-strategy", strats, "All Strategies");
+    const traders = [...new Set(trades.map(t=>t.trader))].filter(Boolean).sort();
+    const fill = (id, arr, lbl) => { const s=$(id); const prev=s.value; s.innerHTML=`<option value="">${lbl}</option>` + arr.map(a=>`<option value="${escapeHTML(a)}">${escapeHTML(a)}</option>`).join(''); if(arr.includes(prev)) s.value=prev; };
+    fill("flt-stock", stocks, "All"); fill("flt-strategy", strats, "All"); fill("flt-trader", traders, "All"); fill("chart-strategy", strats, "All Strategies");
     $("dl-stock-names").innerHTML = stocks.map(o=>`<option value="${o}"></option>`).join('');
     $("dl-strategies").innerHTML = strats.map(o=>`<option value="${o}"></option>`).join('');
   }
 
+  function matchesSearch(trade, query){
+    const normalizedQuery = String(query || "").trim().toLowerCase();
+    return !normalizedQuery || [trade.stockName, trade.stockSymbol]
+      .some(value => String(value || "").toLowerCase().includes(normalizedQuery));
+  }
+
   function applyFilters(){
-    const f = { q:val("flt-search").toLowerCase(), from:val("flt-from"), to:val("flt-to"), stock:val("flt-stock"), strategy:val("flt-strategy"), side:val("flt-side"), out:val("flt-outcome") };
+    const f = { q:val("flt-search").trim().toLowerCase(), from:val("flt-from"), to:val("flt-to"), stock:val("flt-stock"), strategy:val("flt-strategy"), trader:val("flt-trader"), side:val("flt-side"), out:val("flt-outcome") };
     const list = trades.filter(t => {
-      if(f.q && !(t.stockName||"").toLowerCase().includes(f.q)) return false;
+      if(!matchesSearch(t, f.q)) return false;
       const d = t.dateTime ? t.dateTime.split("T")[0] : "";
       if(f.from && d && d < f.from) return false; if(f.to && d && d > f.to) return false;
       if(f.stock && t.stockName !== f.stock) return false; if(f.strategy && t.strategyName !== f.strategy) return false;
+      if(f.trader && t.trader !== f.trader) return false;
       if(f.side && t.side !== f.side) return false; if(f.out && t.result !== f.out) return false;
       return true;
     }).sort((a,b) => b.serialNo - a.serialNo);
@@ -822,7 +839,7 @@
     renderChart(list);
     renderTable(list);
   }
-  ["flt-search","flt-from","flt-to","flt-stock","flt-strategy","flt-side","flt-outcome"].forEach(id => $(id).oninput = applyFilters);
+  ["flt-search","flt-from","flt-to","flt-stock","flt-strategy","flt-trader","flt-side","flt-outcome"].forEach(id => $(id).oninput = applyFilters);
 
   function renderTable(list){
     $("list-count").textContent = list.length + " trades";
@@ -830,7 +847,7 @@
     $("empty-state").style.display = "none";
     $("table-body").innerHTML = list.map(t => `
       <tr>
-        <td class="num">${t.serialNo}</td><td>${(t.dateTime||'').replace('T',' ')}</td><td>${t.stockName||''}</td><td>${t.stockSymbol||''}</td><td>${t.side}</td>
+        <td class="num">${t.serialNo}</td><td>${(t.dateTime||'').replace('T',' ')}</td><td>${t.stockName||''}</td><td>${t.stockSymbol||''}</td><td>${escapeHTML(t.trader||'—')}</td><td>${t.side}</td>
         <td class="num">${t.quantity}</td><td class="num">${t.entryPrice}</td><td class="num">${t.exitPrice||'—'}</td>
         <td class="num">${t.stopLoss||'—'}</td><td class="num">${t.target||'—'}</td><td>${t.slTargetHit||'—'}</td><td>${t.strategyName||'—'}</td>
         <td class="notes-cell"><div class="notes-scroll">${t.notes||''}</div></td>
